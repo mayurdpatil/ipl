@@ -1,0 +1,59 @@
+{
+  "name": "mipl",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "npm run build && wrangler dev --local --ip 127.0.0.1 --port 8787",
+    "dev": "ng serve --host 127.0.0.1 --port 4201 --proxy-config proxy.conf.json",
+    "dev:api": "wrangler dev --local --ip 127.0.0.1 --port 8787",
+    "build": "ng build --configuration production",
+    "check": "tsc -p tsconfig.worker.json --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "setup:local": "node scripts/setup-local.mjs",
+    "db:migrate:local": "wrangler d1 migrations apply mipl-db --local",
+    "deploy:check": "node scripts/check-deployment.mjs",
+    "deploy": "npm run deploy:check && npm run build && wrangler deploy"
+  },
+  "prettier": {
+    "printWidth": 100,
+    "singleQuote": true,
+    "overrides": [
+      {
+        "files": "*.html",
+        "options": {
+          "parser": "angular"
+        }
+      }
+    ]
+  },
+  "private": true,
+  "dependencies": {
+    "@angular/common": "^20.3.0",
+    "@angular/compiler": "^20.3.0",
+    "@angular/core": "^20.3.0",
+    "@angular/forms": "^20.3.0",
+    "@angular/platform-browser": "^20.3.0",
+    "@angular/router": "^20.3.0",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.3.0",
+    "zone.js": "~0.15.0"
+  },
+  "devDependencies": {
+    "@angular-devkit/build-angular": "^20.3.10",
+    "@angular/build": "^20.3.10",
+    "@angular/cli": "^20.3.10",
+    "@angular/compiler-cli": "^20.3.0",
+    "@types/jasmine": "~5.1.0",
+    "jasmine-core": "~5.9.0",
+    "karma": "~6.4.0",
+    "karma-chrome-launcher": "~3.2.0",
+    "karma-coverage": "~2.2.0",
+    "karma-jasmine": "~5.1.0",
+    "karma-jasmine-html-reporter": "~2.1.0",
+    "typescript": "~5.9.2",
+    "wrangler": "4.169.1"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "type": "module"
+}
