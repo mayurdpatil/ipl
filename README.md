@@ -64,6 +64,8 @@ The API suite uses an isolated in-memory SQLite database and fictional accounts,
 
 ## Cloud deployment
 
+Live test site: [mIPL](https://mipl.mayurdpatil11.workers.dev). Cloudflare Builds is connected to `mayurdpatil/ipl`, branch `main`. Code deployments preserve the cloud database; local data changes are not synchronized automatically.
+
 The Worker is configured for the separate `mipl-db` D1 database and `PasswordHasher` Durable Object. Read [deployment instructions](docs/DEPLOYMENT.md) before changing the cloud setup or connecting GitHub auto-deploy.
 
 Password hashes retain the original memory-hard scrypt parameters. Hashing and verification run in the private Durable Object, whose default CPU budget is 30 seconds per invocation; the HTTP Worker awaits its response. The hasher serializes requests and stores no passwords or hashes. Free-plan Workers, D1 and Durable Object quotas still apply.
