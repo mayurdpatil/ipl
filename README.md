@@ -1,6 +1,6 @@
 # mIPL
 
-A private IPL prediction league for friends. Angular frontend, TypeScript Cloudflare Worker API, and a D1 SQL database. Local preview and production use the same Worker code and database schema.
+A private IPL prediction league for friends. Angular frontend, TypeScript Cloudflare Worker API, and a D1 SQL database. Local preview and production use the same Worker code and database schema. A private SQLite-backed Durable Object handles password hashing so the HTTP Worker can stay within its CPU allowance.
 
 ## Local preview
 
@@ -64,8 +64,8 @@ The API suite uses an isolated in-memory SQLite database and fictional accounts,
 
 ## Cloud deployment
 
-The Worker configuration is prepared but intentionally uses a placeholder production database ID. **No cloud database or public deployment has been created.** Read [deployment instructions](docs/DEPLOYMENT.md) before connecting GitHub auto-deploy.
+The Worker is configured for the separate `mipl-db` D1 database and `PasswordHasher` Durable Object. Read [deployment instructions](docs/DEPLOYMENT.md) before changing the cloud setup or connecting GitHub auto-deploy.
 
-Secure password hashing must be benchmarked in the actual Cloudflare hosting plan. The Free plan's CPU allowance may require managed authentication or a paid Worker plan; local wall time does not establish edge CPU usage. The hash parameters are not weakened to make a quota fit.
+Password hashes retain the original memory-hard scrypt parameters. Hashing and verification run in the private Durable Object, whose default CPU budget is 30 seconds per invocation; the HTTP Worker awaits its response. The hasher serializes requests and stores no passwords or hashes. Free-plan Workers, D1 and Durable Object quotas still apply.
 
 Keep SQL dumps, temporary passwords, `.dev.vars`, `.local/` and local database files out of Git and public assets.

@@ -19,11 +19,37 @@
     {
       "binding": "DB",
       "database_name": "mipl-db",
-      "database_id": "00000000-0000-0000-0000-000000000001",
+      "database_id": "28f7e8e3-c14c-4d05-8030-b4ebd38b2c34",
       "migrations_dir": "migrations"
     }
   ],
   "vars": {
     "APP_ENV": "production"
-  }
+  },
+  "account_id": "0bba5a47ec9af55007a073b45bcdceb2",
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true,
+      "head_sampling_rate": 1
+    },
+    "redact_query_string": true
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "PASSWORD_HASHER",
+        "class_name": "PasswordHasher"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1-password-hasher",
+      "new_sqlite_classes": [
+        "PasswordHasher"
+      ]
+    }
+  ]
 }

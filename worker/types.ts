@@ -10,6 +10,7 @@ export interface Database {
 }
 export interface Env {
  DB: Database;
+ PASSWORD_HASHER?: { idFromName(name: string): unknown; get(id: unknown): { fetch(request: Request): Promise<Response> } };
  ASSETS?: { fetch(request: Request): Promise<Response> };
  APP_ENV?: string;
 }

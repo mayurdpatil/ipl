@@ -4,6 +4,8 @@ import {DatabaseSync} from 'node:sqlite';
 import fs from 'node:fs';
 import worker from '../worker/index.ts';
 import {hashPassword} from '../worker/security.ts';
+import {PasswordHasher} from '../worker/password-hasher.ts';
+import {createPasswordHash,checkPassword} from '../worker/password-service.ts';
 
 class DB {
  constructor(){this.db=new DatabaseSync(':memory:');this.db.exec(fs.readFileSync(new URL('../migrations/0001_schema.sql',import.meta.url),'utf8'));}
@@ -15,7 +17,7 @@ const defaultPassword='pass';
 const newPassword='cric';
 const passwordHash=await hashPassword(defaultPassword);
 async function fixture(){
- const DBInstance=new DB();const env={DB:DBInstance,APP_ENV:'development'};const now=Date.now();
+ const DBInstance=new DB();const hasher=new PasswordHasher();const env={DB:DBInstance,APP_ENV:'development',PASSWORD_HASHER:{idFromName:name=>name,get:()=>hasher}};const now=Date.now();
  for(const [id,first,email,role,active]of[[1,'Admin','admin@example.test','admin',1],[2,'Player','player@example.test','player',1],[3,'Inactive','inactive@example.test','player',0]])DBInstance.db.prepare('INSERT INTO users(id,first_name,email,password_hash,role,active,must_change_password,created_at,updated_at)VALUES(?,?,?,?,?,?,1,?,?)').run(id,first,email,passwordHash,role,active,now,now);
  for(const [id,name,abbr,active]of[[1,'Chennai','CSK',1],[2,'Mumbai','MI',1],[3,'Inactive Team','OLD',0]])DBInstance.db.prepare('INSERT INTO teams(id,name,abbreviation,active)VALUES(?,?,?,?)').run(id,name,abbr,active);
  DBInstance.db.prepare('INSERT INTO matches(id,home_team_id,away_team_id,venue,starts_at,points,created_at,updated_at)VALUES(1,1,2,?,?,3,?,?)').run('Test ground',now+3600000,now,now);
@@ -128,4 +130,18 @@ test('password changes accept four simple characters or special characters and r
   const special=await f.call('/auth/password','POST',{currentPassword:'1234',newPassword:'a!2?'},changed.cookie);assert.equal(special.status,200);
   assert.equal((await f.call('/auth/login','POST',{email:'player@example.test',password:'a!2?'})).status,200);
  }finally{f.close();}
+});
+
+test('private password service validates input and supports existing hashes without a local fallback',async()=>{
+ const hasher=new PasswordHasher();const env={PASSWORD_HASHER:{idFromName:name=>name,get:()=>hasher}};
+ const hash=await createPasswordHash(env,'1234');assert.match(hash,/^scrypt-v1\$/);
+ assert.equal(await checkPassword(env,'1234',hash),true);assert.equal(await checkPassword(env,'nope',hash),false);
+ assert.equal(await checkPassword(env,defaultPassword,passwordHash),true);
+ await assert.rejects(createPasswordHash({},'1234'),/binding/);
+ const invoke=(body,path='/hash')=>hasher.fetch(new Request('https://password.internal'+path,{method:'POST',body}));
+ assert.equal((await invoke('{')).status,400);assert.equal((await invoke('null')).status,400);
+ assert.equal((await invoke(JSON.stringify({password:'x'.repeat(129)}))).status,400);
+ assert.equal((await invoke(JSON.stringify({password:'1234'}),'/unknown')).status,400);
+ assert.equal((await hasher.fetch(new Request('https://password.internal/hash'))).status,405);
+ assert.equal((await invoke('x'.repeat(2049))).status,413);
 });

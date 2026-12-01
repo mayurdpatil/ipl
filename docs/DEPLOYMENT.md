@@ -2,22 +2,27 @@
 
 The local application is the review milestone. Do not attach production to the housing Worker or database. Use the separate `mayurdpatil/ipl` repository and Worker name **mipl**.
 
-## 1. Validate authentication on the intended plan
+## 1. Authentication architecture and checks
 
-Passwords use native `node:crypto.scrypt`, with per-user random 16-byte salts, N=16384, r=8, p=5, 32-byte keys and a 32 MiB memory allowance. This is an OWASP-listed scrypt parameter set. Passwords and hashes are never returned by account APIs. Sessions use random opaque cookies; only SHA-256 session-token digests are stored in D1.
+Passwords use native `node:crypto.scrypt`, with per-user random 16-byte salts, N=16384, r=8, p=5, 32-byte keys and a 32 MiB memory allowance. Sessions use random opaque cookies; only SHA-256 session-token digests are stored in D1.
 
-Cloudflare documents scrypt support through Node compatibility. The Workers Free plan allows 10 ms of CPU per request. A local sign-in succeeds, but its wall-clock latency is not a production CPU benchmark. Use an isolated staging Worker/D1 and fictional test accounts to measure actual password verification and first-login password changes before claiming a free production launch. Do not seed personal data into staging merely to benchmark hashing.
+The initial cloud test measured roughly 170–420 ms CPU for password operations. This exceeds the ordinary Workers Free request budget even though initial requests succeeded. Password operations therefore run in the private `PASSWORD_HASHER` binding, using the SQLite-backed `PasswordHasher` Durable Object declared in `wrangler.json`. Its default per-invocation CPU budget is 30 seconds, including on Free. The HTTP Worker awaits the result and performs only validation, authorization and database work.
 
-If the secure hash exceeds Free CPU, choose managed authentication that supports the required account/password flow, or explicitly approve a paid Workers plan. Do not lower hashing strength to meet the Free quota. Production launch depends on resolving this check.
+The hasher has no public route, does not use storage, and logs no credentials. Requests are serialized to bound concurrent memory usage. Do not remove the binding, move hashing back into HTTP handlers, or weaken the hash parameters to meet quotas. The same binding runs in local Wrangler development. Recheck outer Worker CPU metrics if changing authentication.
+
+Cloud verification on 2026-12-01 passed login, mandatory password changes, account creation/reset, session revocation and pick limits. After the move, sampled outer-Worker CPU was mostly 1–7.5 ms, with one 10.701 ms outlier and no CPU-limit errors. This is a small smoke test, not a guarantee for every request or future traffic; monitor usage and errors. GraphQL schema descriptions confirm CPU quantiles are reported in microseconds.
+
+Free Durable Objects include 100,000 requests and 13,000 GB-seconds per day. Quotas apply across the account; exceeding a free allowance causes operations to fail until reset, rather than creating an automatic paid upgrade.
 
 References:
 - https://developers.cloudflare.com/workers/runtime-apis/nodejs/crypto/
 - https://developers.cloudflare.com/workers/platform/limits/
-- https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#scrypt
+- https://developers.cloudflare.com/durable-objects/platform/limits/
+- https://developers.cloudflare.com/durable-objects/platform/pricing/
 
 ## 2. Create the production database
 
-After local review and the authentication decision:
+For a fresh Cloudflare account (the current account already has `mipl-db`):
 
 ```sh
 npx wrangler login
@@ -56,7 +61,7 @@ npm test
 npm run deploy
 ```
 
-`npm run deploy` refuses the placeholder database ID. Before launch, also complete the authentication check in step 1. Confirm the first-login password change, admin account, active-player count, team roster, empty leaderboard and all game rules in production.
+`npm run deploy` refuses the placeholder database ID. Before launch, test the authentication binding and review outer Worker CPU as described in step 1. Confirm the first-login password change, admin account, active-player count, team roster, empty leaderboard and all game rules in production.
 
 ## 5. Enable GitHub auto-deployment
 
@@ -73,3 +78,23 @@ In Cloudflare Workers & Pages, connect repository `mayurdpatil/ipl`:
 Node 22 comes from `.node-version`. The database is persistent and is not re-imported by deployments. Future schema migrations must be reviewed and applied separately before code that needs them. No reset, seed, demo-fixture import or credential generation is part of CI.
 
 Use a new free `workers.dev` address initially. Attach a separate chosen domain/subdomain after verifying the app; changing housing's domain is not required.
+
+## Current-data test deployment
+
+The initial online test uses the current local users, teams, venues, matches and picks. Export only those application tables, without local sessions or failed-login buckets:
+
+```sh
+npx wrangler d1 export mipl-db --local --no-schema --table users teams venues matches picks result_audit --output .local/cloud-import-current-data.sql
+```
+
+Import only into the initialized empty target database. This is a one-time transfer, not a deployment script. Later code deployments preserve cloud data; later local edits are not synchronized to the cloud database.
+
+To clear disposable online gameplay later while retaining users and teams, run in the D1 console for `mipl-db`:
+
+```sql
+DELETE FROM result_audit;
+DELETE FROM picks;
+DELETE FROM matches;
+```
+
+These statements clear all online game history. Leaderboard points derive from those records and return to zero. No reset command runs automatically.

@@ -1,5 +1,7 @@
 import type { Env, User } from './types.ts';
-import { digest, hashPassword, temporaryPassword, token, verifyPassword } from './security.ts';
+import { digest, temporaryPassword, token } from './security.ts';
+import { createPasswordHash, checkPassword } from './password-service.ts';
+export { PasswordHasher } from './password-hasher.ts';
 
 class ApiError extends Error {
  status: number;
@@ -113,7 +115,7 @@ async function api(request: Request, env: Env): Promise<Response> {
   }
   const found = await env.DB.prepare(`SELECT ${userFields}, password_hash FROM users WHERE email=? COLLATE NOCASE`).bind(address).first<User & { password_hash: string }>();
   // The same password work is performed for missing and inactive accounts.
-  const valid = await verifyPassword(given, found?.password_hash ?? `scrypt-v1$${'0'.repeat(32)}$${'0'.repeat(64)}`);
+  const valid = await checkPassword(env, given, found?.password_hash ?? `scrypt-v1$${'0'.repeat(32)}$${'0'.repeat(64)}`);
   if (!found || !found.active || !valid) {
    const now = Date.now();
    await env.DB.batch(keys.map(key => env.DB.prepare(`INSERT INTO login_attempts(key,failures,reset_at) VALUES(?,1,?)
@@ -138,9 +140,9 @@ async function api(request: Request, env: Env): Promise<Response> {
   const next = password(input['newPassword']);
   const current = typeof input['currentPassword'] === 'string' && input['currentPassword'].length <= 128 ? input['currentPassword'] : '';
   const stored = await env.DB.prepare('SELECT password_hash FROM users WHERE id=?').bind(user.id).first<{ password_hash: string }>();
-  if (!stored || !await verifyPassword(current, stored.password_hash)) fail(400, 'Current password is incorrect.');
+  if (!stored || !await checkPassword(env, current, stored.password_hash)) fail(400, 'Current password is incorrect.');
   if (current === next) fail(400, 'Choose a different password from the temporary or current password.');
-  const hash = await hashPassword(next);
+  const hash = await createPasswordHash(env, next);
   const nextToken = token();
   await env.DB.batch([
    env.DB.prepare('UPDATE users SET password_hash=?,must_change_password=0,updated_at=? WHERE id=?').bind(hash, Date.now(), user.id),
@@ -206,7 +208,7 @@ async function api(request: Request, env: Env): Promise<Response> {
   if (path === '/api/admin/users' && method === 'POST') {
    const input = await body(request); const temporary = temporaryPassword();
    const result = await env.DB.prepare(`INSERT INTO users(first_name,last_name,email,password_hash,role,active,must_change_password,created_at,updated_at)
-    VALUES(?,?,?,?,'player',1,1,?,?)`).bind(text(input['first_name'], 'First name', 50), String(input['last_name'] ?? '').trim().slice(0, 50), email(input['email']), await hashPassword(temporary), Date.now(), Date.now()).run();
+    VALUES(?,?,?,?,'player',1,1,?,?)`).bind(text(input['first_name'], 'First name', 50), String(input['last_name'] ?? '').trim().slice(0, 50), email(input['email']), await createPasswordHash(env, temporary), Date.now(), Date.now()).run();
    return json({ id: result.meta.last_row_id, temporaryPassword: temporary }, 201);
   }
   const account = path.match(/^\/api\/admin\/users\/(\d+)(\/reset-password)?$/);
@@ -218,7 +220,7 @@ async function api(request: Request, env: Env): Promise<Response> {
     if (id === user.id) fail(400, 'Use your own password-change form for this account.');
     const temporary = temporaryPassword();
     await env.DB.batch([
-     env.DB.prepare('UPDATE users SET password_hash=?,must_change_password=1,updated_at=? WHERE id=?').bind(await hashPassword(temporary), Date.now(), id),
+     env.DB.prepare('UPDATE users SET password_hash=?,must_change_password=1,updated_at=? WHERE id=?').bind(await createPasswordHash(env, temporary), Date.now(), id),
      env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(id),
     ]);
     return json({ temporaryPassword: temporary });
